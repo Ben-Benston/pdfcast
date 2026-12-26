@@ -1,6 +1,15 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
 import { getDb } from '../db.js'
-import { isObjectStorageConfigured, uploadToStorage, deleteFromStorage } from '../storage.js'
+import {
+  isObjectStorageConfigured,
+  uploadToStorage,
+  deleteFromStorage,
+  createUploadUrl,
+  existsInStorage,
+  getPublicUrl,
+} from '../storage.js'
+
+const MAX_PDF_BYTES = 25 * 1024 * 1024
 
 export const config = {
   api: {
@@ -50,7 +59,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     // POST /api/rooms - create a new room
     if (req.method === 'POST') {
-      const { roomCode, pdfName, roomPassword, pdfBase64 } = req.body || {}
+      const { action, roomCode, pdfName, roomPassword, pdfBase64, uploaded, size } = req.body || {}
 
       if (!roomCode || !/^\d{6}$/.test(roomCode)) {
         return res.status(400).json({ error: 'Valid 6-digit roomCode is required' })
@@ -58,7 +67,23 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (!pdfName || typeof pdfName !== 'string') {
         return res.status(400).json({ error: 'pdfName is required' })
       }
-      if (!pdfBase64 || typeof pdfBase64 !== 'string') {
+      // Step 1 of a direct upload: hand the browser a URL, bypassing Vercel's 4.5 MB body limit
+      if (action === 'upload-url') {
+        if (!Number.isInteger(size) || size <= 0 || size > MAX_PDF_BYTES) {
+          return res.status(400).json({ error: 'PDF must be 25 MB or smaller' })
+        }
+        if (!isObjectStorageConfigured()) {
+          return res.status(200).json({ uploadUrl: null })
+        }
+        // Never sign over an existing room's file
+        const taken = await sql`SELECT 1 FROM rooms WHERE "roomCode" = ${roomCode}`
+        if (taken.length) {
+          return res.status(409).json({ error: 'Room code already in use. Please try again.' })
+        }
+        return res.status(200).json({ uploadUrl: await createUploadUrl(`${roomCode}-${pdfName}`, size) })
+      }
+
+      if (!uploaded && (!pdfBase64 || typeof pdfBase64 !== 'string')) {
         return res.status(400).json({ error: 'pdfBase64 is required' })
       }
 
@@ -70,12 +95,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         return res.status(429).json({ error: 'Too many active rooms. Please try again later.' })
       }
 
-      const pdfBuffer = Buffer.from(pdfBase64, 'base64')
+      const pdfBuffer = uploaded ? null : Buffer.from(pdfBase64, 'base64')
       let pdfUrl = `/api/rooms/${roomCode}/pdf`
       let pdfDataToStore: Buffer | null = pdfBuffer
 
-      // Upload to Neon Object Storage if credentials are configured
-      if (isObjectStorageConfigured()) {
+      if (uploaded) {
+        // Step 2 of a direct upload: the file is already in storage
+        const objectKey = `${roomCode}-${pdfName}`
+        if (!isObjectStorageConfigured() || !(await existsInStorage(objectKey))) {
+          return res.status(400).json({ error: 'Uploaded PDF was not found in storage' })
+        }
+        pdfUrl = getPublicUrl(objectKey)
+      } else if (pdfBuffer && isObjectStorageConfigured()) {
+        // Upload to Neon Object Storage if credentials are configured
         try {
           const objectKey = `${roomCode}-${pdfName}`
           pdfUrl = await uploadToStorage(objectKey, pdfBuffer, 'application/pdf')

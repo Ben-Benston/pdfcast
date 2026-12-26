@@ -87,6 +87,10 @@ function apiDevServerPlugin(): Plugin {
 }
 
 export default defineConfig({
+  resolve: {
+    // The legacy pdf.js build includes polyfills that older phone browsers need
+    alias: [{ find: /^pdfjs-dist$/, replacement: 'pdfjs-dist/legacy/build/pdf.mjs' }],
+  },
   plugins: [
     react(),
     tailwindcss(),

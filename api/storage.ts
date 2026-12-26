@@ -1,4 +1,5 @@
-import { S3Client, PutObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3'
+import { S3Client, PutObjectCommand, DeleteObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3'
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 
 export function isObjectStorageConfigured(): boolean {
   return Boolean(
@@ -17,6 +18,8 @@ function getS3Client(): S3Client {
       secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY!,
     },
     forcePathStyle: true,
+    // Otherwise presigned URLs carry a checksum of an empty body and the browser upload is rejected
+    requestChecksumCalculation: 'WHEN_REQUIRED',
   })
 }
 
@@ -37,8 +40,38 @@ export async function uploadToStorage(
     })
   )
 
+  return getPublicUrl(fileName)
+}
+
+export function getPublicUrl(fileName: string): string {
+  const bucketName = process.env.NEON_STORAGE_BUCKET || 'pdfs'
   const endpoint = (process.env.AWS_ENDPOINT_URL_S3 || '').replace(/\/+$/, '')
   return `${endpoint}/${bucketName}/${encodeURIComponent(fileName)}`
+}
+
+/** Short-lived URL the browser can PUT one PDF of exactly `size` bytes to. */
+export async function createUploadUrl(fileName: string, size: number): Promise<string> {
+  return getSignedUrl(
+    getS3Client(),
+    new PutObjectCommand({
+      Bucket: process.env.NEON_STORAGE_BUCKET || 'pdfs',
+      Key: fileName,
+      ContentType: 'application/pdf',
+      ContentLength: size,
+    }),
+    { expiresIn: 300, signableHeaders: new Set(['content-type', 'content-length']) }
+  )
+}
+
+export async function existsInStorage(fileName: string): Promise<boolean> {
+  try {
+    await getS3Client().send(
+      new HeadObjectCommand({ Bucket: process.env.NEON_STORAGE_BUCKET || 'pdfs', Key: fileName })
+    )
+    return true
+  } catch {
+    return false
+  }
 }
 
 export async function deleteFromStorage(fileName: string): Promise<void> {

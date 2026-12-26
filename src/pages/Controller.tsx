@@ -6,7 +6,7 @@ import type { Room } from '../types/index'
 import { hashPassword } from '../utils/crypto'
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL(
-    'pdfjs-dist/build/pdf.worker.min.mjs',
+    'pdfjs-dist/legacy/build/pdf.worker.min.mjs',
     import.meta.url,
 ).toString()
 
@@ -14,6 +14,7 @@ export default function Controller() {
     const { roomCode } = useParams()
     const [room, setRoom] = useState<Room | null>(null)
     const [totalPages, setTotalPages] = useState(0)
+    const [previewError, setPreviewError] = useState('')
     const [error, setError] = useState(false)
     const [authorized, setAuthorized] = useState(false)
     const [passwordInput, setPasswordInput] = useState('')
@@ -125,7 +126,14 @@ export default function Controller() {
             <div className="w-full max-w-sm bg-gray-900 rounded-xl overflow-hidden flex items-center justify-center" style={{ height: '400px' }}>
                 <Document
                     file={room.pdfUrl}
-                    onLoadSuccess={({ numPages }) => setTotalPages(numPages)}
+                    onLoadSuccess={({ numPages }) => { setTotalPages(numPages); setPreviewError('') }}
+                    onLoadError={err => setPreviewError(err.message)}
+                    error={
+                        <p className="text-gray-400 text-sm text-center p-4">
+                            Preview unavailable. Page buttons still work.
+                            <span className="block text-gray-600 text-xs mt-2 break-words">{previewError}</span>
+                        </p>
+                    }
                     className="flex items-center justify-center"
                 >
                     <Page
@@ -139,7 +147,7 @@ export default function Controller() {
 
             {/* Page Info */}
             <p className="text-gray-400 text-sm">
-                Page {room.currentPage} of {totalPages}
+                Page {room.currentPage}{totalPages > 0 && ` of ${totalPages}`}
             </p>
 
             {/* Page Controls */}
@@ -152,8 +160,8 @@ export default function Controller() {
                     ← Prev
                 </button>
                 <button
-                    onClick={() => updateRoom({ currentPage: Math.min(totalPages, room.currentPage + 1), scrollPosition: 0 })}
-                    disabled={room.currentPage >= totalPages}
+                    onClick={() => updateRoom({ currentPage: room.currentPage + 1, scrollPosition: 0 })}
+                    disabled={totalPages > 0 && room.currentPage >= totalPages}
                     className="bg-blue-600 hover:bg-blue-700 disabled:opacity-30 text-white px-6 py-3 rounded-xl text-lg transition-colors"
                 >
                     Next →

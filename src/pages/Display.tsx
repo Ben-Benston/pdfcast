@@ -6,7 +6,7 @@ import type { Room } from '../types/index'
 import { hashPassword } from '../utils/crypto'
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL(
-    'pdfjs-dist/build/pdf.worker.min.mjs',
+    'pdfjs-dist/legacy/build/pdf.worker.min.mjs',
     import.meta.url,
 ).toString()
 

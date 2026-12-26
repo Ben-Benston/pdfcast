@@ -1,6 +1,6 @@
 import { useState, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { getActiveRoomsCount, createRoom } from '../utils/api'
+import { getActiveRoomsCount, createRoom, uploadPdf } from '../utils/api'
 import { hashPassword } from '../utils/crypto'
 
 export default function Home() {
@@ -47,19 +47,7 @@ export default function Home() {
 
             const code = generateRoomCode()
 
-            // Convert PDF to base64
-            const reader = new FileReader()
-            const base64Promise = new Promise<string>((resolve, reject) => {
-                reader.onload = () => {
-                    const result = reader.result as string
-                    const base64 = result.includes(',') ? result.split(',')[1] : result
-                    resolve(base64)
-                }
-                reader.onerror = () => reject(new Error('Failed to read PDF file'))
-            })
-            reader.readAsDataURL(selectedFile)
-
-            const pdfBase64 = await base64Promise
+            const upload = await uploadPdf(code, selectedFile)
             setProgress(60)
 
             const hashedPassword = roomPassword ? await hashPassword(roomPassword) : null
@@ -69,7 +57,7 @@ export default function Home() {
                 roomCode: code,
                 pdfName: selectedFile.name,
                 roomPassword: hashedPassword,
-                pdfBase64,
+                ...upload,
             })
 
             localStorage.setItem('roomCode', code)
