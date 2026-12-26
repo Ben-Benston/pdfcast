@@ -49,6 +49,9 @@ export function getPublicUrl(fileName: string): string {
   return `${endpoint}/${bucketName}/${encodeURIComponent(fileName)}`
 }
 
+// Must match the header sent by the browser in src/utils/api.ts
+const PDF_CACHE_CONTROL = 'public, max-age=86400'
+
 /** Short-lived URL the browser can PUT one PDF of exactly `size` bytes to. */
 export async function createUploadUrl(fileName: string, size: number): Promise<string> {
   return getSignedUrl(
@@ -58,8 +61,9 @@ export async function createUploadUrl(fileName: string, size: number): Promise<s
       Key: fileName,
       ContentType: 'application/pdf',
       ContentLength: size,
+      CacheControl: PDF_CACHE_CONTROL,
     }),
-    { expiresIn: 300, signableHeaders: new Set(['content-type', 'content-length']) }
+    { expiresIn: 300, signableHeaders: new Set(['content-type', 'content-length', 'cache-control']), unhoistableHeaders: new Set(['cache-control']) }
   )
 }
 

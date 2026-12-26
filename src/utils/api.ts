@@ -39,7 +39,7 @@ export async function uploadPdf(
 
   const put = await fetch(uploadUrl, {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/pdf' },
+    headers: { 'Content-Type': 'application/pdf', 'Cache-Control': 'public, max-age=86400' },
     body: file,
   })
   if (!put.ok) throw new Error(`Failed to upload PDF (HTTP ${put.status})`)
