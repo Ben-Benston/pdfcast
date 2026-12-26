@@ -1,6 +1,7 @@
 import { useState, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { getActiveRoomsCount, createRoom, uploadPdf } from '../utils/api'
+import { compressPdf } from '../utils/compress'
 import { hashPassword } from '../utils/crypto'
 
 export default function Home() {
@@ -47,7 +48,7 @@ export default function Home() {
 
             const code = generateRoomCode()
 
-            const upload = await uploadPdf(code, selectedFile)
+            const upload = await uploadPdf(code, await compressPdf(selectedFile))
             setProgress(60)
 
             const hashedPassword = roomPassword ? await hashPassword(roomPassword) : null
