@@ -42,9 +42,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         `
 
         if (isObjectStorageConfigured() && expiredRooms.length > 0) {
-          for (const room of expiredRooms) {
-            deleteFromStorage(`${room.roomCode}-${room.pdfName}`).catch(() => {})
-          }
+          // Awaited: a serverless function may be frozen as soon as it has responded
+          await Promise.allSettled(
+            expiredRooms.map(room => deleteFromStorage(`${room.roomCode}-${room.pdfName}`))
+          )
         }
       } catch (cleanupErr) {
         console.warn('Expired rooms cleanup warning (non-fatal):', cleanupErr)

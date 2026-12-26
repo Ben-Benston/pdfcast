@@ -21,6 +21,7 @@ export default function Display() {
     const [passwordInput, setPasswordInput] = useState('')
     const [passwordError, setPasswordError] = useState(false)
     const [showPassword, setShowPassword] = useState(false)
+    const [attempt, setAttempt] = useState(0)
 
     useEffect(() => {
         if (/Mobi|Android/i.test(navigator.userAgent)) {
@@ -46,6 +47,10 @@ export default function Display() {
         let isMounted = true
         let timeoutId: ReturnType<typeof setTimeout> | undefined
 
+        // Poll fast while pages are moving, slower after 5 quiet minutes to save free-tier usage
+        let lastState = ''
+        let lastChange = Date.now()
+
         async function pollRoom() {
             if (!roomCode || !/^\d{6}$/.test(roomCode)) {
                 setError(true)
@@ -59,6 +64,12 @@ export default function Display() {
                 if (!data) {
                     setError(true)
                     return
+                }
+
+                const state = `${data.currentPage}|${data.zoomLevel}|${data.scrollPosition}`
+                if (state !== lastState) {
+                    lastState = state
+                    lastChange = Date.now()
                 }
 
                 setRoom(prev => {
@@ -81,7 +92,8 @@ export default function Display() {
                 console.error('Error syncing room:', err)
             } finally {
                 if (isMounted) {
-                    timeoutId = setTimeout(pollRoom, 400)
+                    const idle = Date.now() - lastChange > 5 * 60 * 1000
+                    timeoutId = setTimeout(pollRoom, idle ? 1000 : 400)
                 }
             }
         }
@@ -179,7 +191,11 @@ export default function Display() {
             className="h-screen bg-black overflow-y-auto flex justify-center hide-scrollbar"
         >
             <Document
+                key={attempt}
                 file={room.pdfUrl}
+                // A dropped connection must not leave the screen stuck on an error
+                onLoadError={() => setTimeout(() => setAttempt(n => n + 1), Math.min(3000 * 2 ** attempt, 30000))}
+                error={<p className="text-gray-500 text-sm self-center">Reconnecting...</p>}
                 loading={
                     <div className="h-screen w-screen bg-black flex items-center justify-center">
                         <div className="w-10 h-10 border-4 border-gray-800 border-t-blue-500 rounded-full animate-spin" />
