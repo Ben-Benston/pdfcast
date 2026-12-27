@@ -102,7 +102,8 @@ export default function Controller() {
                             <span className="block text-gray-600 text-xs mt-2 break-words">{previewError}</span>
                         </p>
                     }
-                    className="flex items-center justify-center"
+                    // Shrink the preview to fit the box, so tall pages are not cut off
+                    className="flex items-center justify-center [&_canvas]:!w-auto [&_canvas]:!h-auto [&_canvas]:!max-w-full [&_canvas]:!max-h-[400px]"
                 >
                     <Page
                         pageNumber={room.currentPage}
