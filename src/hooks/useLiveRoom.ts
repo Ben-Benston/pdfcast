@@ -50,6 +50,9 @@ export function useLiveRoom(roomCode: string | undefined, pollEvery: number, res
                 lastContact = Date.now()
                 setOffline(false)
                 if (!data) {
+                    // Deleted or expired: stop asking, so a forgotten tab does not use up quota
+                    stopped = true
+                    clearTimeout(timer)
                     setMissing(true)
                     return
                 }
@@ -109,11 +112,12 @@ export function useLiveRoom(roomCode: string | undefined, pollEvery: number, res
         }
 
         function tick() {
+            if (stopped) return
             poll()
             const idle = Date.now() - lastChange > IDLE_AFTER
             timer = setTimeout(tick, idle ? Math.max(pollEvery, 1000) : pollEvery)
         }
-        const wake = () => { if (document.visibilityState === 'visible') poll() }
+        const wake = () => { if (!stopped && document.visibilityState === 'visible') poll() }
         tick()
         document.addEventListener('visibilitychange', wake)
         window.addEventListener('online', wake)
