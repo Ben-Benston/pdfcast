@@ -1,65 +1,32 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useParams } from 'react-router-dom'
-import { Document, Page, pdfjs } from 'react-pdf'
-import { getRoom, updateRoom as apiUpdateRoom } from '../utils/api'
-import type { Room } from '../types/index'
+import { Document, Page } from 'react-pdf'
+import { useLiveRoom } from '../hooks/useLiveRoom'
+import { useWakeLock } from '../hooks/useWakeLock'
+import { PDF_OPTIONS } from '../utils/pdf'
 import { hashPassword } from '../utils/crypto'
-
-pdfjs.GlobalWorkerOptions.workerSrc = new URL(
-    'pdfjs-dist/legacy/build/pdf.worker.min.mjs',
-    import.meta.url,
-).toString()
 
 export default function Controller() {
     const { roomCode } = useParams()
-    const [room, setRoom] = useState<Room | null>(null)
+    const { room, missing: error, offline, unsent, update: updateRoom } = useLiveRoom(roomCode, 1500, true)
     const [totalPages, setTotalPages] = useState(0)
     const [previewError, setPreviewError] = useState('')
-    const [error, setError] = useState(false)
-    const [authorized, setAuthorized] = useState(false)
+    const [unlocked, setAuthorized] = useState(false)
     const [passwordInput, setPasswordInput] = useState('')
     const [passwordError, setPasswordError] = useState(false)
     const [showPassword, setShowPassword] = useState(false)
+    const [jump, setJump] = useState('')
+    useWakeLock()
 
     const isInvalid = !roomCode || !/^\d{6}$/.test(roomCode)
+    const authorized = unlocked ||
+        (room !== null && (!room.roomPassword || localStorage.getItem(`password-${roomCode}`) === room.roomPassword))
 
-    useEffect(() => {
-        if (isInvalid) return
-
-        let isCancelled = false
-        getRoom(roomCode)
-            .then(data => {
-                if (isCancelled) return
-                if (!data) {
-                    setError(true)
-                } else {
-                    setRoom(data)
-                    if (!data.roomPassword || localStorage.getItem(`password-${roomCode}`) === data.roomPassword) {
-                        setAuthorized(true)
-                    }
-                }
-            })
-            .catch(err => {
-                if (!isCancelled) {
-                    console.error(err)
-                    setError(true)
-                }
-            })
-
-        return () => {
-            isCancelled = true
-        }
-    }, [roomCode, isInvalid])
-
-    async function updateRoom(updates: Partial<Room>) {
-        if (!roomCode) return
-        setRoom(prev => prev ? { ...prev, ...updates } : prev)
-
-        try {
-            await apiUpdateRoom(roomCode, updates)
-        } catch (err) {
-            console.error('Failed to update room:', err)
-        }
+    function goToPage(e: React.FormEvent) {
+        e.preventDefault()
+        const n = parseInt(jump, 10)
+        if (n >= 1) updateRoom({ currentPage: totalPages > 0 ? Math.min(n, totalPages) : n, scrollPosition: 0 })
+        setJump('')
     }
 
     if (isInvalid || error) return (
@@ -126,6 +93,7 @@ export default function Controller() {
             <div className="w-full max-w-sm bg-gray-900 rounded-xl overflow-hidden flex items-center justify-center" style={{ height: '400px' }}>
                 <Document
                     file={room.pdfUrl}
+                    options={PDF_OPTIONS}
                     onLoadSuccess={({ numPages }) => { setTotalPages(numPages); setPreviewError('') }}
                     onLoadError={err => setPreviewError(err.message)}
                     error={
@@ -149,24 +117,40 @@ export default function Controller() {
             <p className="text-gray-400 text-sm">
                 Page {room.currentPage}{totalPages > 0 && ` of ${totalPages}`}
             </p>
+            <p role="status" className="text-amber-400 text-sm h-5 -mt-2">
+                {unsent ? 'Not sent yet, retrying...' : offline ? 'No connection, retrying...' : ''}
+            </p>
 
             {/* Page Controls */}
-            <div className="flex gap-4">
+            <div className="flex gap-3 w-full max-w-sm">
                 <button
                     onClick={() => updateRoom({ currentPage: Math.max(1, room.currentPage - 1), scrollPosition: 0 })}
                     disabled={room.currentPage <= 1}
-                    className="bg-gray-700 hover:bg-gray-600 disabled:opacity-30 text-white px-6 py-3 rounded-xl text-lg transition-colors"
+                    className="flex-1 bg-gray-700 hover:bg-gray-600 active:opacity-50 disabled:opacity-30 text-white py-6 rounded-xl text-xl touch-manipulation"
                 >
                     ← Prev
                 </button>
                 <button
                     onClick={() => updateRoom({ currentPage: room.currentPage + 1, scrollPosition: 0 })}
                     disabled={totalPages > 0 && room.currentPage >= totalPages}
-                    className="bg-blue-600 hover:bg-blue-700 disabled:opacity-30 text-white px-6 py-3 rounded-xl text-lg transition-colors"
+                    className="flex-[2] bg-blue-600 hover:bg-blue-700 active:opacity-50 disabled:opacity-30 text-white py-6 rounded-xl text-xl touch-manipulation"
                 >
                     Next →
                 </button>
             </div>
+
+            <form onSubmit={goToPage} className="flex gap-3 w-full max-w-sm">
+                <input
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    placeholder="Page number"
+                    value={jump}
+                    onChange={e => setJump(e.target.value)}
+                    className="flex-1 min-w-0 bg-gray-800 text-white px-4 py-3 rounded-xl outline-none placeholder-gray-600"
+                />
+                <button type="submit" className="bg-gray-700 hover:bg-gray-600 text-white px-6 rounded-xl">Go</button>
+            </form>
 
             {/* Scroll Controls */}
             <div className="flex gap-4">

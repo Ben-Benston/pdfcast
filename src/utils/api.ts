@@ -71,6 +71,7 @@ export async function getRoom(roomCode: string): Promise<Room | null> {
   const res = await fetch(`/api/rooms/${roomCode}`, {
     method: 'GET',
     headers: { 'Cache-Control': 'no-cache' },
+    signal: AbortSignal.timeout(5000),
   })
 
   if (res.status === 404) return null
@@ -88,6 +89,7 @@ export async function updateRoom(
 ): Promise<Room> {
   const res = await fetch(`/api/rooms/${roomCode}`, {
     method: 'PATCH',
+    signal: AbortSignal.timeout(8000),
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(updates),
   })

@@ -1,27 +1,27 @@
 import { useEffect, useState, useRef } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
-import { Document, Page, pdfjs } from 'react-pdf'
-import { getRoom } from '../utils/api'
-import type { Room } from '../types/index'
+import { Document, Page } from 'react-pdf'
+import { useLiveRoom } from '../hooks/useLiveRoom'
+import { useWakeLock } from '../hooks/useWakeLock'
+import { PDF_OPTIONS } from '../utils/pdf'
 import { hashPassword } from '../utils/crypto'
-
-pdfjs.GlobalWorkerOptions.workerSrc = new URL(
-    'pdfjs-dist/legacy/build/pdf.worker.min.mjs',
-    import.meta.url,
-).toString()
 
 export default function Display() {
     const { roomCode } = useParams()
     const navigate = useNavigate()
-    const [room, setRoom] = useState<Room | null>(null)
-    const [scrollPos, setScrollPos] = useState(0)
+    const { room, missing: notFound, offline, unsent, update } = useLiveRoom(roomCode, 250, false)
+    const missing = notFound || !/^\d{6}$/.test(roomCode ?? '')
     const containerRef = useRef<HTMLDivElement>(null)
-    const [error, setError] = useState(false)
-    const [authorized, setAuthorized] = useState(false)
+    const [unlocked, setAuthorized] = useState(false)
+    const authorized = unlocked || (room !== null && !room.roomPassword)
     const [passwordInput, setPasswordInput] = useState('')
     const [passwordError, setPasswordError] = useState(false)
     const [showPassword, setShowPassword] = useState(false)
     const [attempt, setAttempt] = useState(0)
+    const [numPages, setNumPages] = useState(0)
+    const [size, setSize] = useState({ width: window.innerWidth, height: window.innerHeight })
+    const lastEscape = useRef(0)
+    useWakeLock()
 
     useEffect(() => {
         if (/Mobi|Android/i.test(navigator.userAgent)) {
@@ -29,105 +29,57 @@ export default function Display() {
         }
     }, [navigate])
 
+    // Redraw when the window changes, e.g. on entering full screen
+    useEffect(() => {
+        const onResize = () => setSize({ width: window.innerWidth, height: window.innerHeight })
+        window.addEventListener('resize', onResize)
+        return () => window.removeEventListener('resize', onResize)
+    }, [])
+
+    // Backup control from this computer's keyboard or a presentation clicker
     useEffect(() => {
         function handleKeyDown(e: KeyboardEvent) {
-            if (e.key === 'Escape') navigate('/')
+            if (e.target instanceof HTMLInputElement) return
+            if (e.key === 'Escape') {
+                // Twice, so one stray press cannot drop the display mid-event
+                if (Date.now() - lastEscape.current < 1500) navigate('/')
+                lastEscape.current = Date.now()
+                return
+            }
+            if (e.key === 'f' || e.key === 'F') {
+                if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
+                else document.documentElement.requestFullscreen().catch(() => {})
+                return
+            }
+            if (!room || !authorized) return
+            const page = room.currentPage
+            if (['ArrowRight', 'PageDown', ' '].includes(e.key)) {
+                if (!numPages || page < numPages) update({ currentPage: page + 1, scrollPosition: 0 })
+            } else if (['ArrowLeft', 'PageUp'].includes(e.key)) {
+                if (page > 1) update({ currentPage: page - 1, scrollPosition: 0 })
+            } else if (e.key === 'ArrowDown') {
+                update({ scrollPosition: room.scrollPosition + 100 })
+            } else if (e.key === 'ArrowUp') {
+                update({ scrollPosition: Math.max(0, room.scrollPosition - 100) })
+            } else {
+                return
+            }
+            e.preventDefault()
         }
         window.addEventListener('keydown', handleKeyDown)
         return () => window.removeEventListener('keydown', handleKeyDown)
-    }, [navigate])
-
-    async function checkAuth(fetchedRoom: Room) {
-        if (!fetchedRoom.roomPassword) {
-            setAuthorized(true)
-        }
-    }
+    }, [navigate, room, authorized, numPages, update])
 
     useEffect(() => {
-        let isMounted = true
-        let timeoutId: ReturnType<typeof setTimeout> | undefined
+        containerRef.current?.scrollTo({ top: room?.scrollPosition ?? 0, behavior: 'smooth' })
+    }, [room?.scrollPosition, room?.currentPage, room?.zoomLevel])
 
-        // Poll fast while pages are moving, slower after 5 quiet minutes to save free-tier usage
-        let lastState = ''
-        let lastChange = Date.now()
-
-        async function pollRoom() {
-            if (!roomCode || !/^\d{6}$/.test(roomCode)) {
-                setError(true)
-                return
-            }
-
-            try {
-                const data = await getRoom(roomCode)
-                if (!isMounted) return
-
-                if (!data) {
-                    setError(true)
-                    return
-                }
-
-                const state = `${data.currentPage}|${data.zoomLevel}|${data.scrollPosition}`
-                if (state !== lastState) {
-                    lastState = state
-                    lastChange = Date.now()
-                }
-
-                setRoom(prev => {
-                    if (!prev) {
-                        checkAuth(data)
-                        setScrollPos(data.scrollPosition)
-                        return data
-                    }
-                    if (
-                        prev.currentPage !== data.currentPage ||
-                        prev.zoomLevel !== data.zoomLevel ||
-                        prev.scrollPosition !== data.scrollPosition
-                    ) {
-                        setScrollPos(data.scrollPosition)
-                        return data
-                    }
-                    return prev
-                })
-            } catch (err) {
-                console.error('Error syncing room:', err)
-            } finally {
-                if (isMounted) {
-                    const idle = Date.now() - lastChange > 5 * 60 * 1000
-                    timeoutId = setTimeout(pollRoom, idle ? 1000 : 400)
-                }
-            }
-        }
-
-        pollRoom()
-
-        return () => {
-            isMounted = false
-            clearTimeout(timeoutId)
-        }
-    }, [roomCode])
-
-    useEffect(() => {
-        containerRef.current?.scrollTo({
-            top: scrollPos,
-            behavior: 'smooth'
-        })
-    }, [scrollPos])
-
-    function getPageWidth() {
-        if (!room) return window.innerWidth
-        switch (room.zoomLevel) {
-            case 'fit': return undefined
-            case '40': return window.innerWidth * 0.4
-            case '50': return window.innerWidth * 0.5
-            case '60': return window.innerWidth * 0.6
-            case '75': return window.innerWidth * 0.75
-            case '100': return window.innerWidth
-            case '125': return window.innerWidth * 1.25
-            default: return window.innerWidth
-        }
+    function getPageWidth(zoom: string) {
+        const scale = { '40': 0.4, '50': 0.5, '60': 0.6, '75': 0.75, '100': 1, '125': 1.25 }[zoom] ?? 1
+        return size.width * scale
     }
 
-    if (error) return (
+    if (missing) return (
         <div className="min-h-screen bg-black flex flex-col items-center justify-center gap-4">
             <a href="/"><h1 className="text-white text-4xl font-bold tracking-tight">Relay PDF</h1></a>
             <p className="text-red-400">Room not found.</p>
@@ -141,7 +93,7 @@ export default function Display() {
         </div>
     )
 
-    if (!authorized && room?.roomPassword) return (
+    if (!authorized && room.roomPassword) return (
         <div className="min-h-screen bg-gray-950 flex items-center justify-center">
             <div className="bg-gray-900 rounded-2xl p-8 flex flex-col gap-4 w-full max-w-sm mx-4">
                 <h2 className="text-white text-xl font-semibold">Enter Room Password</h2>
@@ -185,6 +137,11 @@ export default function Display() {
         </div>
     )
 
+    const fit = room.zoomLevel === 'fit'
+    // The neighbours are drawn out of sight so the next tap shows them at once
+    const pages = [room.currentPage - 1, room.currentPage, room.currentPage + 1]
+        .filter(n => n === room.currentPage || (n >= 1 && n <= numPages))
+
     return (
         <div
             ref={containerRef}
@@ -193,6 +150,9 @@ export default function Display() {
             <Document
                 key={attempt}
                 file={room.pdfUrl}
+                options={PDF_OPTIONS}
+                className="relative"
+                onLoadSuccess={pdf => setNumPages(pdf.numPages)}
                 // A dropped connection must not leave the screen stuck on an error
                 onLoadError={() => setTimeout(() => setAttempt(n => n + 1), Math.min(3000 * 2 ** attempt, 30000))}
                 error={<p className="text-gray-500 text-sm self-center">Reconnecting...</p>}
@@ -202,22 +162,25 @@ export default function Display() {
                     </div>
                 }
             >
-                <Page
-                    pageNumber={room.currentPage}
-                    width={room.zoomLevel !== 'fit' ? getPageWidth() : undefined}
-                    height={room.zoomLevel === 'fit' ? window.innerHeight : undefined}
-                    renderTextLayer={false}
-                    renderAnnotationLayer={false}
-                    loading={<Page
-                        pageNumber={Math.max(room.currentPage - 1, 1)}
-                        width={room.zoomLevel !== 'fit' ? getPageWidth() : undefined}
-                        height={room.zoomLevel === 'fit' ? window.innerHeight : undefined}
-                        renderTextLayer={false}
-                        renderAnnotationLayer={false}
-                        loading={<></>}
-                    />}
-                />
+                {pages.map(n => (
+                    <div
+                        key={n}
+                        className={n === room.currentPage ? '' : 'absolute top-0 left-0 h-0 overflow-hidden invisible'}
+                    >
+                        <Page
+                            pageNumber={n}
+                            width={fit ? undefined : getPageWidth(room.zoomLevel)}
+                            height={fit ? size.height : undefined}
+                            renderTextLayer={false}
+                            renderAnnotationLayer={false}
+                            loading={<></>}
+                        />
+                    </div>
+                ))}
             </Document>
+            {(offline || unsent) && (
+                <span title="Connection lost, retrying" className="fixed bottom-2 right-2 w-3 h-3 rounded-full bg-red-600" />
+            )}
         </div>
     )
 }

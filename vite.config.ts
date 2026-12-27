@@ -4,6 +4,7 @@ import tailwindcss from '@tailwindcss/vite'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { VercelRequest, VercelResponse } from '@vercel/node'
 import 'dotenv/config'
+import { cpSync } from 'node:fs'
 import roomsHandler from './api/rooms/index'
 import roomCodeHandler from './api/rooms/[code]'
 import pdfHandler from './api/rooms/[code]/pdf'
@@ -84,6 +85,11 @@ function apiDevServerPlugin(): Plugin {
       })
     },
   }
+}
+
+// pdf.js loads these at run time (see src/utils/pdf.ts)
+for (const dir of ['cmaps', 'standard_fonts', 'wasm', 'iccs']) {
+  cpSync(`node_modules/pdfjs-dist/${dir}`, `public/pdfjs/${dir}`, { recursive: true })
 }
 
 export default defineConfig({

@@ -2,6 +2,7 @@ import { useState, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { getActiveRoomsCount, createRoom, uploadPdf } from '../utils/api'
 import { compressPdf } from '../utils/compress'
+import { checkPdf } from '../utils/pdf'
 import { hashPassword } from '../utils/crypto'
 
 export default function Home() {
@@ -48,6 +49,7 @@ export default function Home() {
 
             const code = generateRoomCode()
 
+            await checkPdf(selectedFile)
             const upload = await uploadPdf(code, await compressPdf(selectedFile))
             setProgress(60)
 
@@ -96,7 +98,7 @@ export default function Home() {
 
             {/* Main Buttons */}
             {!showUpload && !uploading && (
-                <div className="flex gap-4">
+                <div className="flex flex-wrap justify-center gap-4">
                     <button
                         onClick={() => setShowUpload(true)}
                         className="bg-blue-600 hover:bg-blue-700 text-white px-8 py-4 rounded-xl text-lg font-medium transition-colors"
@@ -108,6 +110,12 @@ export default function Home() {
                         className="bg-gray-700 hover:bg-gray-600 text-white px-8 py-4 rounded-xl text-lg font-medium transition-colors"
                     >
                         Display
+                    </button>
+                    <button
+                        onClick={() => setShowJoinControllerModal(true)}
+                        className="bg-gray-700 hover:bg-gray-600 text-white px-8 py-4 rounded-xl text-lg font-medium transition-colors"
+                    >
+                        Control
                     </button>
                 </div>
             )}
